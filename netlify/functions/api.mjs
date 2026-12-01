@@ -7,12 +7,15 @@ const NOMES = { aguardando: 'Aguardando agendamento', agendado: 'Agendado', em_e
 
 async function usuario(req) {
   const tk = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!tk) return null;
+  if (!tk) return { erro: 'Faça login' };
   if (process.env.DB_MEMORY === '1' && tk === 'teste') return { id: 't', nome: 'Teste', admin: true, email: 'teste@local' };
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return { erro: 'SUPABASE_SERVICE_ROLE_KEY não configurada no Netlify' };
   const { data, error } = await db.sb().auth.getUser(tk);
-  if (error || !data?.user) return null;
-  const { data: p } = await db.sb().from('perfis').select('nome,admin,ativo').eq('id', data.user.id).maybeSingle();
-  if (!p?.ativo) return null;
+  if (error || !data?.user) return { erro: 'Sessão inválida — confira SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY no Netlify' };
+  const { data: p, error: e2 } = await db.sb().from('perfis').select('nome,admin,ativo').eq('id', data.user.id).maybeSingle();
+  if (e2) return { erro: 'Erro ao ler perfis: ' + e2.message };
+  if (!p) return { erro: `${data.user.email} não tem perfil no painel (tabela perfis)` };
+  if (!p.ativo) return { erro: 'Usuário desativado no painel' };
   return { id: data.user.id, email: data.user.email, nome: p.nome, admin: p.admin };
 }
 
@@ -30,7 +33,7 @@ export default async (req) => {
     });
 
     const u = await usuario(req);
-    if (!u) return erro('Faça login (ou usuário sem acesso ao painel)', 401);
+    if (u.erro) return erro(u.erro, 401);
 
     if (partes[0] === 'me') return json(u);
 
