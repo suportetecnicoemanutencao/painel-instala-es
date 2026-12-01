@@ -1,0 +1,8 @@
+{
+  "name": "nebulize-painel-instalacoes",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Painel de Instalações Nebulize — Netlify Functions + Supabase, integrado ao Bitrix24 e Infraspeak",
+  "dependencies": { "@supabase/supabase-js": "^2.49.0" }
+}
