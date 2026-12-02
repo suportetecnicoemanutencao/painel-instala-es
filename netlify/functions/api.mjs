@@ -93,7 +93,7 @@ export default async (req) => {
       return erro('Rota não encontrada', 404);
     }
 
-    if (partes[0] === 'sincronizar' && m === 'POST') return json(await sincronizar('Sincronização manual', 20000));
+    if (partes[0] === 'sincronizar' && m === 'POST') return json(await sincronizar('Sincronização manual', 20000, 30));
 
     if (partes[0] === 'importar' && partes[1] && m === 'POST') {
       const r = await processarNegocio(partes[1].replace(/\D/g, ''), `Importado por ${u.nome}`, true);

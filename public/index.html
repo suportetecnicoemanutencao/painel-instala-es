@@ -94,6 +94,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
     <select id="fm" onchange="render()" style="width:auto">
       <option value="">Todos os períodos</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option>
     </select>
+    <select id="ft" onchange="render()" style="width:auto"><option value="">Venda e aluguel</option><option>Venda</option><option>Aluguel</option></select>
     <label class="tog"><input type="checkbox" id="fc" onchange="render()"> mostrar cancelados</label>
     <div style="flex:1"></div>
     <button class="btn" onclick="importar()">＋ Importar pedido</button>
@@ -121,6 +122,7 @@ let ME=null, LISTA=[], ATUAL=null;
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const instRot=i=>i.tipoInstalacao==='cortesia'?'Instalação cortesia':(i.tipoInstalacao==='inclusa'||(!i.valorInstalacao&&i.inclusa))?'Instalação inclusa':'Instalação '+brl(i.valorInstalacao);
 const brl=v=>v?'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2}):'';
 const dt=s=>s?new Date(s).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
 const dd=s=>s?s.split('-').reverse().join('/'):'';
@@ -168,9 +170,10 @@ setInterval(()=>{if(ME&&!document.hidden)carregar().catch(()=>{})},120000);
 
 // ---------- quadro ----------
 function filtrar(){
-  const q=$('#q').value.trim().toLowerCase(),fm=$('#fm').value,fc=$('#fc').checked;
+  const q=$('#q').value.trim().toLowerCase(),fm=$('#fm').value,fc=$('#fc').checked,ft=$('#ft').value;
   return LISTA.filter(i=>{
     if(!fc&&i.status==='cancelado')return false;
+    if(ft&&i.tipo!==ft)return false;
     if(fm==='mes'){const d=new Date(i.criadoEm),n=new Date();if(d.getMonth()!==n.getMonth()||d.getFullYear()!==n.getFullYear())return false}
     else if(fm&&dias(i.criadoEm)>Number(fm))return false;
     if(!q)return true;
@@ -198,7 +201,8 @@ function render(){
 }
 function card(i,c){
   const ch=[];
-  ch.push(i.valorInstalacao?`<span class="chip">Instalação ${brl(i.valorInstalacao)}</span>`:`<span class="chip">Instalação inclusa</span>`);
+  if(i.tipo)ch.push(`<span class="chip ${i.tipo==='Aluguel'?'az':'cz'}">${esc(i.tipo)}</span>`);
+  ch.push(`<span class="chip">${instRot(i)}</span>`);
   if(i.status==='aguardando'){const d=dias(i.criadoEm);ch.push(`<span class="chip ${d>=2?'vm':'am'}">${d?'há '+d+' dia'+(d>1?'s':''):'hoje'}</span>`)}
   if(i.agendamento?.data&&i.status!=='finalizado'){const atrasado=i.agendamento.data<new Date().toISOString().slice(0,10)&&i.status==='agendado';
     ch.push(`<span class="chip ${atrasado?'vm':'az'}">📅 ${dd(i.agendamento.data)} ${i.agendamento.hora||''}</span>`)}
@@ -218,7 +222,7 @@ function abrir(id,manter){
   if(!i){if(!manter)toast('Pedido '+id+' ainda não está no painel — use "Importar pedido"');return}
   ATUAL=i.dealId;const a=i.agendamento||{},o=i.os||{};
   const wa=(i.telefone||'').replace(/\D/g,'');
-  const msg=encodeURIComponent(`Olá${i.contato?' '+i.contato.split(' ')[0]:''}! Aqui é do suporte técnico da Nebulize. Recebemos o pedido ${i.pedido} com instalação inclusa e gostaríamos de agendar a instalação do seu equipamento. Qual a melhor data e horário para você?`);
+  const msg=encodeURIComponent(`Olá${i.contato?' '+i.contato.split(' ')[0]:''}! Aqui é do suporte técnico da Nebulize. Recebemos o pedido ${i.pedido} com instalação e gostaríamos de agendar a instalação do seu equipamento. Qual a melhor data e horário para você?`);
   const st=i.status;
   $('#dr').innerHTML=`
   <div class="dh"><div><h2>Pedido ${esc(i.pedido)} • ${esc(i.cliente)}</h2>
@@ -229,7 +233,7 @@ function abrir(id,manter){
       <dl class="dl"><dt>Cliente</dt><dd>${esc(i.cliente)}</dd><dt>Contato</dt><dd>${esc(i.contato)||'—'}</dd>
       <dt>Telefone</dt><dd>${esc(i.telefone)||'—'}</dd><dt>E-mail</dt><dd>${esc(i.email)||'—'}</dd>
       <dt>Vendedor</dt><dd>${esc(i.vendedor||i.responsavel)||'—'}</dd>${i.indicador?`<dt>Indicador</dt><dd>${esc(i.indicador)}</dd>`:''}
-      <dt>Instalação</dt><dd><b>${i.valorInstalacao?brl(i.valorInstalacao):'Inclusa'}</b></dd></dl>
+      <dt>Pedido</dt><dd>${esc(i.tipo||'—')}${i.funil?' • funil '+esc(i.funil):''}</dd><dt>Instalação</dt><dd><b>${instRot(i).replace('Instalação ','')}</b></dd></dl>
       <div class="row" style="margin-top:12px">
         ${wa?`<a class="btn s" target="_blank" href="https://wa.me/${wa.length<=11?'55'+wa:wa}?text=${msg}">💬 WhatsApp p/ agendar</a>`:''}
         ${ME.portal?`<a class="btn s" target="_blank" href="${ME.portal}/crm/deal/details/${i.dealId}/">↗ Abrir no Bitrix</a>`:''}
@@ -285,7 +289,7 @@ const status=(s,motivo)=>acao(()=>api(`/api/instalacoes/${ATUAL}/status`,{method
 function cancelar(){const m=prompt('Motivo do cancelamento:');if(m!==null)status('cancelado',m)}
 const nota=()=>acao(()=>api(`/api/instalacoes/${ATUAL}/nota`,{method:'POST',body:{texto:$('#nota').value}}),'Nota adicionada');
 
-async function sync(){toast('Sincronizando com o Bitrix…');try{const r=await api('/api/sincronizar',{method:'POST'});await carregar();toast(`${r.verificados} negócios na etapa • ${r.novos} novo(s)${r.pendentes?' • '+r.pendentes+' pendente(s), clique de novo':''}`)}catch(e){toast('⚠ '+e.message)}}
+async function sync(){toast('Sincronizando com o Bitrix…');try{const r=await api('/api/sincronizar',{method:'POST'});await carregar();toast(`${r.verificados} negócios dos últimos 30 dias • ${r.novos} novo(s) com instalação${r.pendentes?' • '+r.pendentes+' pendente(s), clique de novo':''}`)}catch(e){toast('⚠ '+e.message)}}
 async function importar(){const id=prompt('ID do negócio no Bitrix (número na URL do negócio):');if(!id)return;
   try{await api('/api/importar/'+id.replace(/\D/g,''),{method:'POST'});await carregar();abrir(id.replace(/\D/g,''));toast('Pedido importado')}catch(e){toast('⚠ '+e.message)}}
 

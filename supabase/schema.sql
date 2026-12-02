@@ -59,6 +59,13 @@ create policy "le proprio perfil" on public.perfis
   for select to authenticated using (id = auth.uid());
 -- Gravações acontecem só pelas Netlify Functions (service role). logs e negocios_verificados não têm acesso público.
 
+-- ---------- Permissões (projetos novos do Supabase não liberam as tabelas automaticamente) ----------
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant select on public.instalacoes, public.perfis to authenticated;
+grant execute on function public.eh_usuario_painel() to authenticated;
+
 -- Atualização em tempo real do painel
 do $$ begin
   alter publication supabase_realtime add table public.instalacoes;

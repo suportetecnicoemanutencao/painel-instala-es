@@ -1,6 +1,6 @@
 # Painel de Instalações — Nebulize (GitHub + Netlify + Supabase)
 
-Pedido entra na etapa **Pedido De Venda Enviado** no Bitrix com `Instalação: R$ xxx` (> 0) ou `Instalação inclusa` no comentário → aparece no painel em **Aguardando agendamento** e o Bitrix recebe um comentário com o link do painel.
+Qualquer pedido de **venda ou aluguel** no Bitrix com informação de instalação no comentário — `Instalação: R$ xxx` (> 0), `Instalação inclusa` ou `Instalação cortesia` (também grátis/gratuita/sem custo) — aparece no painel em **Aguardando agendamento**, em qualquer etapa, e o Bitrix recebe um comentário com o link do painel. Negócios perdidos são ignorados (e, se já estavam no painel, vão para Cancelado).
 Fluxo: **Aguardando → Agendado → Em execução (O.S.) → Finalizado** (finalização automática pelo webhook do Infraspeak).
 
 ```
@@ -8,7 +8,7 @@ public/index.html                     painel (logo em LOGO_B64)
 netlify/functions/api.mjs             /api/*  (ações do painel, usuários, logs)
 netlify/functions/webhook-bitrix.mjs  /webhook/bitrix
 netlify/functions/webhook-infraspeak.mjs  /webhook/infraspeak
-netlify/functions/sync-agendado.mjs   roda a cada 10 min (varredura Bitrix + checagem Infraspeak)
+netlify/functions/sync-agendado.mjs   roda a cada 10 min (negócios recentes no Bitrix + checagem Infraspeak)
 netlify/lib/                          regras (detect, bitrix, infraspeak, core, db)
 supabase/schema.sql                   tabelas + segurança
 ```
@@ -38,7 +38,8 @@ supabase/schema.sql                   tabelas + segurança
 | `BITRIX_WEBHOOK_URL` | URL do webhook de entrada (ex.: `https://nebulize.bitrix24.com.br/rest/1/xxxx/`) |
 | `BITRIX_PORTAL` | `https://nebulize.bitrix24.com.br` |
 | `BITRIX_OUTBOUND_TOKEN` | token do webhook de saída |
-| `TRIGGER_STAGE_NAME` | `Pedido De Venda Enviado` |
+| `DATA_INICIO` | data a partir da qual os pedidos entram, ex.: `2026-12-01` (evita trazer pedidos antigos) |
+| `FUNIS_IDS` | (opcional) IDs dos funis aceitos separados por `;` (ex.: `2;4`). Vazio = todos os funis |
 | `STAGE_ID_AO_FINALIZAR` | (opcional) etapa para mover ao finalizar, ex.: `C2:EXECUTING` |
 | `INFRASPEAK_WEBHOOK_KEY` | chave longa aleatória que você inventa |
 | `INFRASPEAK_WEBHOOK_SECRET` | (opcional) mesmo secret do webhook no Infraspeak |
@@ -49,8 +50,9 @@ supabase/schema.sql                   tabelas + segurança
 
 ## 3. Bitrix24
 - **Webhook de entrada** (Aplicativos → Desenvolvedores → Outro → Webhook de entrada): permissões **crm** e **user** → URL em `BITRIX_WEBHOOK_URL`.
-- **Webhook de saída**: URL `https://SEU-SITE.netlify.app/webhook/bitrix`, evento **Atualizar negócio (ONCRMDEALUPDATE)** → token em `BITRIX_OUTBOUND_TOKEN`.
-- A varredura a cada 10 min garante que nenhum pedido se perca; **Importar pedido** traz qualquer negócio pelo ID.
+- **Webhook de saída**: URL `https://SEU-SITE.netlify.app/webhook/bitrix`, eventos **Criar negócio (ONCRMDEALADD)**, **Atualizar negócio (ONCRMDEALUPDATE)** e **Comentário adicionado na timeline (ONCRMTIMELINECOMMENTADD)** → token em `BITRIX_OUTBOUND_TOKEN`.
+  (o evento de comentário é o que pega o pedido na hora em que o vendedor escreve a instalação)
+- A varredura a cada 10 min confere os negócios alterados nos últimos 3 dias (comentários lidos em lote); **Sincronizar Bitrix** confere os últimos 30 dias; **Importar pedido** traz qualquer negócio pelo ID, mesmo anterior a `DATA_INICIO`.
 
 ## 4. Infraspeak
 Configurações → Integrações → Webhooks → **Criar webhook**
