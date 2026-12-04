@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 
 const estadosFinal = () => (process.env.INFRASPEAK_ESTADOS_FINAL || 'CLOSED;COMPLETED;COMPLETED_CONFIRMED;CONCLUDED')
   .split(';').map(s => s.trim().toUpperCase()).filter(Boolean);
-const EVENTOS_FINAL = ['FAILURE_CLOSED', 'FAILURE_COMPLETED_CONFIRMED'];
+const EVENTOS_FINAL = ['FAILURE_CLOSED', 'FAILURE_COMPLETED_CONFIRMED', 'SCHEDULED_WORK_COMPLETED', 'SCHEDULED_WORK_COMPLETED_CONFIRMED'];
 
 export const normOS = (v) => String(v ?? '').replace(/[^\dA-Za-z-]/g, '');
 
@@ -22,7 +22,7 @@ export function assinaturaValida(raw, header) {
 export function lerPayload(body, topic) {
   const d = body?.data || body || {};
   const a = d.attributes || {};
-  const ids = [d.id, a.failure_id, a.local_id, a.code, a.number].filter(v => v !== undefined && v !== null && v !== '').map(String);
+  const ids = [d.id, a.failure_id, a.scheduled_work_id, a.local_id, a.code, a.number].filter(v => v !== undefined && v !== null && v !== '').map(String);
   const estado = String(a.state || a.status || '').toUpperCase();
   const evento = String(topic || body?.event || '').toUpperCase();
   return {
@@ -32,13 +32,23 @@ export function lerPayload(body, topic) {
   };
 }
 
+// Token limpo: remove espaços, quebras de linha, aspas e "Bearer " colado por engano
+const tokenLimpo = () => String(process.env.INFRASPEAK_TOKEN || '').trim().replace(/^["']|["']$/g, '').replace(/^Bearer\s+/i, '').replace(/\s+/g, '');
+
 export async function consultarOS(numero) {
-  if (!process.env.INFRASPEAK_TOKEN) throw new Error('INFRASPEAK_TOKEN não configurado — a confirmação chega pelo webhook');
-  const base = (process.env.INFRASPEAK_API_URL || 'https://api.infraspeak.com/v3').replace(/\/$/, '');
+  const tk = tokenLimpo();
+  if (!tk) throw new Error('INFRASPEAK_TOKEN não configurado — a confirmação chega pelo webhook');
+  const base = (process.env.INFRASPEAK_API_URL || 'https://api.infraspeak.com/v3').trim().replace(/\/$/, '');
   const r = await fetch(`${base}/failures/${encodeURIComponent(numero)}`, {
-    headers: { Authorization: `Bearer ${process.env.INFRASPEAK_TOKEN}`, Accept: 'application/json' }
+    headers: { Authorization: `Bearer ${tk}`, Accept: 'application/json' }
   });
-  if (!r.ok) throw new Error(`Infraspeak respondeu ${r.status} para a O.S. ${numero}`);
+  if (!r.ok) {
+    const det = await r.text().catch(() => '');
+    const msg = (() => { try { const j = JSON.parse(det); return j.message || j.error || j.errors?.[0]?.detail || j.errors?.[0]?.title || ''; } catch { return det.slice(0, 120); } })();
+    if (r.status === 401) throw new Error(`Infraspeak recusou o token (401)${msg ? ': ' + msg : ''} — confira se INFRASPEAK_TOKEN é o token de PRODUÇÃO da API (não o secret do webhook) e faça novo deploy`);
+    if (r.status === 404) throw new Error(`O.S. ${numero} não encontrada na API do Infraspeak (404)`);
+    throw new Error(`Infraspeak respondeu ${r.status} para a O.S. ${numero}${msg ? ': ' + msg : ''}`);
+  }
   const info = lerPayload(await r.json(), '');
   info.ids = [String(numero)];
   return info;
